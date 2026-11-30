@@ -29,17 +29,29 @@ service cloud.firestore {
     match /usuarios/{userId} {
       // Permite a cualquier usuario logueado leer los perfiles para listar profesionales al agendar
       allow read: if request.auth != null;
-      allow update: if request.auth.uid == userId || isAdmin();
-      allow create: if request.auth != null
-        && (
+      allow create: if request.auth != null && (
+        (
+          request.auth.uid == userId &&
+          request.resource.data.email == request.auth.token.email &&
+          request.resource.data.rol is list &&
+          !request.resource.data.keys().hasAny(['puedeCrearTips']) &&
           (
-            request.auth.uid == userId &&
-            request.resource.data.email == request.auth.token.email &&
-            (request.resource.data.rol is list) &&
-            request.resource.data.rol.size() > 0 &&
-            request.resource.data.rol.hasOnly(['padre', 'consejera', 'cuidadora', 'admin'])
-          ) || isAdmin()
-        );
+            (request.resource.data.rol == ['padre'] &&
+             request.resource.data.estado == 'activo') ||
+            (request.resource.data.rol.size() > 0 &&
+             request.resource.data.rol.hasOnly(['consejera', 'cuidadora']) &&
+             request.resource.data.estado == 'pendiente')
+          )
+        ) || isAdmin()
+      );
+      allow update: if request.auth != null && (
+        isAdmin() ||
+        (
+          request.auth.uid == userId &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['horarios', 'tarifas', 'nidoId', 'ultimoAcceso'])
+        )
+      );
       allow delete: if isAdmin();
       
       match /caregiverProfile/{docId} {
