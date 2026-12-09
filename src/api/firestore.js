@@ -84,15 +84,22 @@ export async function fetchAdminStats() {
 }
 
 export async function fetchUserAppointments(uid, nidoId = null) {
+    if (!uid) return [];
+
     try {
-        const snap = await getDocs(collection(db, "reservas"));
-        const docs = snap.docs
-            .map(doc => ({ id: doc.id, ...doc.data() }))
-            .filter(r => {
-                const esMia = r.uid === uid || r.userId === uid || r.usuarioId === uid || r.clienteId === uid;
-                const esDeMiNido = nidoId && r.nidoId === nidoId;
-                return esMia || esDeMiNido;
-            });
+        const consultas = [
+            query(collection(db, "reservas"), where("uid", "==", uid))
+        ];
+        if (nidoId) {
+            consultas.push(query(collection(db, "reservas"), where("nidoId", "==", nidoId)));
+        }
+
+        const snapshots = await Promise.all(consultas.map(consulta => getDocs(consulta)));
+        const citasPorId = new Map();
+        snapshots.forEach(snap => {
+            snap.docs.forEach(doc => citasPorId.set(doc.id, { id: doc.id, ...doc.data() }));
+        });
+        const docs = [...citasPorId.values()];
         return docs.sort((a, b) => {
             const tA = a.creadoEn?.toDate ? a.creadoEn.toDate().getTime() : new Date(a.creadoEn || 0).getTime();
             const tB = b.creadoEn?.toDate ? b.creadoEn.toDate().getTime() : new Date(b.creadoEn || 0).getTime();
@@ -105,22 +112,35 @@ export async function fetchUserAppointments(uid, nidoId = null) {
 }
 
 export async function fetchServiceAppointments(servicio, uid) {
-    try {
-        const snap = await getDocs(collection(db, "reservas"));
-        const all = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        // Excluir citas canceladas o rechazadas de la vista activa
-        const ESTADOS_EXCLUIDOS = ['cancelada', 'rechazada'];
-        const activas = all.filter(a => {
-            const estado = (a.estado || 'pendiente').toString().toLowerCase().trim();
-            return !ESTADOS_EXCLUIDOS.includes(estado);
-        });
+    if (!uid) return [];
 
+    try {
         const tipoServicio = servicio === 'Consultor' ? 'Consultor'
             : servicio === 'Cuidador' ? 'Cuidadora'
                 : servicio;
         const campoProfesional = servicio === 'Consultor' ? 'consejeraId'
             : servicio === 'Cuidador' ? 'cuidadoraId'
                 : null;
+        const consultas = [
+            query(collection(db, "reservas"), where("profesionalId", "==", uid)),
+            query(collection(db, "reservas"), where("prestadorId", "==", uid))
+        ];
+        if (campoProfesional) {
+            consultas.push(query(collection(db, "reservas"), where(campoProfesional, "==", uid)));
+        }
+
+        const snapshots = await Promise.all(consultas.map(consulta => getDocs(consulta)));
+        const citasPorId = new Map();
+        snapshots.forEach(snap => {
+            snap.docs.forEach(doc => citasPorId.set(doc.id, { id: doc.id, ...doc.data() }));
+        });
+        const all = [...citasPorId.values()];
+        // Excluir citas canceladas o rechazadas de la vista activa
+        const ESTADOS_EXCLUIDOS = ['cancelada', 'rechazada'];
+        const activas = all.filter(a => {
+            const estado = (a.estado || 'pendiente').toString().toLowerCase().trim();
+            return !ESTADOS_EXCLUIDOS.includes(estado);
+        });
 
         return activas.filter(a => {
             const coincideTipo = a.tipoServicio === tipoServicio;
