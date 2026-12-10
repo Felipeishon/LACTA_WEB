@@ -72,19 +72,45 @@ service cloud.firestore {
       }
     }
 
-    // NUEVA COLECCIÓN: Citas (Agregada para permitir replicar la reserva para los profesionales)
-    match /citas/{citaId} {
-      allow create: if request.auth != null;
-      allow read, list, update: if request.auth != null;
+    match /reservas/{reservaId} {
+      allow read: if request.auth != null && (
+        isAdmin() ||
+        resource.data.uid == request.auth.uid ||
+        resource.data.profesionalId == request.auth.uid ||
+        resource.data.prestadorId == request.auth.uid ||
+        resource.data.consejeraId == request.auth.uid ||
+        resource.data.cuidadoraId == request.auth.uid ||
+        esMiembroDelNido(resource.data.nidoId)
+      );
+
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.estado in ['Pendiente', 'pendiente'];
+
+      allow update: if request.auth != null && (
+        isAdmin() ||
+        (
+          (resource.data.uid == request.auth.uid || esMiembroDelNido(resource.data.nidoId)) &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['estado', 'fecha', 'hora', 'slotId', 'slotAsignado']) &&
+          (request.resource.data.estado == resource.data.estado ||
+           request.resource.data.estado in ['Cancelada', 'Pendiente'])
+        ) ||
+        (
+          (resource.data.profesionalId == request.auth.uid ||
+           resource.data.prestadorId == request.auth.uid ||
+           resource.data.consejeraId == request.auth.uid ||
+           resource.data.cuidadoraId == request.auth.uid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado']) &&
+          request.resource.data.estado in ['Aprobado', 'Rechazada', 'completada']
+        )
+      );
+
       allow delete: if isAdmin();
     }
 
-    match /reservas/{reservaId} {
-      allow read, list: if request.auth != null;
-      // REGLA CORREGIDA: Flexibilizada para que el padre y el profesional puedan ver y editar el estado
-      allow update: if request.auth != null;
-      allow delete: if isAdmin();
-      allow create: if request.auth != null;
+    match /citas/{citaId} {
+      allow read, write: if isAdmin();
     }
 
     match /nidos/{nidoId} {
