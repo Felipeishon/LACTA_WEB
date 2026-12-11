@@ -66,8 +66,12 @@ service cloud.firestore {
 
       match /disponibilidad/{slotId} {
         allow read, list: if request.auth != null;
-        // REGLA CORREGIDA: Permite a los padres (usuarios logueados) actualizar el estado a "reservado: true"
-        allow update: if request.auth != null; 
+        // Dueña o admin: todo. Otras cuentas con sesión: solo reservado, disponible y bookingId.
+        allow update: if request.auth != null && (
+          request.auth.uid == userId || isAdmin() ||
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['reservado', 'disponible', 'bookingId'])
+        );
         allow create, delete: if request.auth.uid == userId || isAdmin();
       }
     }
