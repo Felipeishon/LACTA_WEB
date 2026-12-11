@@ -220,12 +220,14 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
             else if (typeof slot.fechaFin === 'string') fin = new Date(slot.fechaFin);
 
             if (inicio && fin && !isNaN(inicio.getTime()) && !isNaN(fin.getTime())) {
+              const horaInicio = slot.horaInicio || `${String(inicio.getHours()).padStart(2, '0')}:${String(inicio.getMinutes()).padStart(2, '0')}`;
+              const horaFin = slot.horaFin || `${String(fin.getHours()).padStart(2, '0')}:${String(fin.getMinutes()).padStart(2, '0')}`;
               slotsDisponibles.push({
                 id: doc.id,
                 inicio,
-                horaInicio: slot.horaInicio || '',
-                horaFin: slot.horaFin || '',
-                texto: `${inicio.toLocaleDateString('es-CL', {weekday:'short', day:'numeric', month:'short'})} · ${slot.horaInicio || inicio.toLocaleTimeString('es-CL', {hour:'2-digit', minute:'2-digit'})} → ${slot.horaFin || fin.toLocaleTimeString('es-CL', {hour:'2-digit', minute:'2-digit'})}`
+                horaInicio,
+                horaFin,
+                texto: `${inicio.toLocaleDateString('es-CL', {weekday:'short', day:'numeric', month:'short'})} · ${horaInicio} → ${horaFin}`
               });
             }
           });
@@ -238,7 +240,7 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
           container.innerHTML = slotsDisponibles.map(slot => `
             <button
               data-slot-id="${escapeHTML(slot.id)}"
-              data-fecha="${slot.inicio.toLocaleDateString('es-CL')}"
+              data-fecha="${slot.inicio.getFullYear()}-${String(slot.inicio.getMonth() + 1).padStart(2, '0')}-${String(slot.inicio.getDate()).padStart(2, '0')}"
               data-hora="${escapeHTML(`${slot.horaInicio} a ${slot.horaFin}`)}"
               data-slot-texto="${escapeHTML(slot.texto)}"
               class="btn-confirmar-reagendar w-full text-left p-3 bg-white border border-gray-200 hover:border-[#e87a30] hover:bg-orange-50 rounded-xl transition"
