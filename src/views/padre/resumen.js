@@ -208,6 +208,9 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
           }
 
           const slotsDisponibles = [];
+          const citaActual = appointments.find(a => a.id === citaId);
+          const tipoCita = citaActual?.tipoServicio;
+          const ahoraReagendar = new Date();
           slotsSnap.forEach(doc => {
             const slot = doc.data();
             if (slot.reservado === true || slot.disponible === false) return;
@@ -220,6 +223,14 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
             else if (typeof slot.fechaFin === 'string') fin = new Date(slot.fechaFin);
 
             if (inicio && fin && !isNaN(inicio.getTime()) && !isNaN(fin.getTime())) {
+              if (tipoCita === 'Cuidadora') {
+                if (slot.tipoServicio !== 'cuidado' && slot.servicio !== 'cuidado') return;
+                if ((inicio - ahoraReagendar) / (1000 * 60 * 60) < 48) return;
+              } else if (tipoCita === 'Consultor') {
+                if (slot.tipoServicio !== 'consejeria' && slot.tipoServicio !== 'Consejería') return;
+                if ((inicio - ahoraReagendar) / (1000 * 60 * 60) < 24) return;
+              }
+
               const horaInicio = slot.horaInicio || `${String(inicio.getHours()).padStart(2, '0')}:${String(inicio.getMinutes()).padStart(2, '0')}`;
               const horaFin = slot.horaFin || `${String(fin.getHours()).padStart(2, '0')}:${String(fin.getMinutes()).padStart(2, '0')}`;
               slotsDisponibles.push({
