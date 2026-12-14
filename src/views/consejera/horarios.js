@@ -1,7 +1,7 @@
 import { db } from '../../firebase.js';
 import { collection, getDocs, writeBatch, doc } from 'firebase/firestore';
 import { showToast } from '../../ui/notifications.js';
-import { saveConsejeraSchedule } from '../../api/firestore.js';
+import { fetchServiceAppointments, saveConsejeraSchedule } from '../../api/firestore.js';
 
 function getSiguientes4Semanas() {
   const semanas = [];
@@ -40,6 +40,7 @@ export async function renderConsejeraHorarios(dashboardContent, userData) {
   if (permiteOnline) estadosPosibles.push('online');
   if (permitePresencial) estadosPosibles.push('presencial');
   if (permiteOnline && permitePresencial) estadosPosibles.push('ambas');
+  const reservadosPorBloque = new Map();
 
   const renderTablaHorarios = (semKey) => {
     const hSemana = horariosGuardados[semKey] || {};
@@ -57,6 +58,12 @@ export async function renderConsejeraHorarios(dashboardContent, userData) {
       if (modalidad && !estadosPosibles.includes(modalidad)) modalidad = '';
       const fechaDia = new Date(lunes);
       fechaDia.setDate(lunes.getDate() + diasSemana[day]);
+      const fechaClave = `${fechaDia.getFullYear()}-${String(fechaDia.getMonth() + 1).padStart(2, '0')}-${String(fechaDia.getDate()).padStart(2, '0')}`;
+      const clave = `${fechaClave}|${block}`;
+      if (reservadosPorBloque.has(clave)) {
+        const { hora } = reservadosPorBloque.get(clave);
+        return `<button type="button" data-day="${day}" data-block="${block}" data-modalidad="${modalidad}" data-pasado="true" class="btn-bloque w-full py-2 bg-amber-100 text-amber-800 cursor-not-allowed rounded-lg font-bold" disabled>Reservado${hora ? ` ${hora}` : ''}</button>`;
+      }
       const [horaInicio] = block.split('-');
       const [hora, minuto] = horaInicio.split(':').map(Number);
       const inicioBloque = new Date(fechaDia);
@@ -178,6 +185,35 @@ export async function renderConsejeraHorarios(dashboardContent, userData) {
         </div>
       </div>
     `;
+
+  try {
+    const slotsSnap = await getDocs(collection(db, `usuarios/${uid}/disponibilidad`));
+    slotsSnap.forEach(doc => {
+      const slot = doc.data();
+      if (slot.reservado !== true || (slot.tipoServicio !== 'consejeria' && slot.tipoServicio !== 'Consejería')) return;
+
+      let fecha = null;
+      if (slot.fechaInicio?.toDate) fecha = slot.fechaInicio.toDate();
+      else if (typeof slot.fechaInicio === 'string') fecha = new Date(slot.fechaInicio);
+      if (!fecha || isNaN(fecha.getTime())) return;
+
+      const fechaClave = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+      const clave = `${fechaClave}|${slot.horaInicio}-${slot.horaFin}`;
+      reservadosPorBloque.set(clave, { slotId: doc.id, hora: '' });
+    });
+
+    const citas = await fetchServiceAppointments('Consultor', uid);
+    for (const [clave, reserva] of reservadosPorBloque) {
+      const cita = citas.find(c => (c.slotId || c.slotAsignado) === reserva.slotId);
+      const horas = String(cita?.hora || '').match(/\d{1,2}:\d{2}/g) || [];
+      if (horas.length >= 2) {
+        reservadosPorBloque.set(clave, { ...reserva, hora: `${horas[0]} a ${horas[1]}` });
+      }
+    }
+  } catch (error) {
+    console.error('Error al cargar los bloques reservados:', error);
+    reservadosPorBloque.clear();
+  }
 
   renderTablaHorarios(semanaSeleccionada);
 
