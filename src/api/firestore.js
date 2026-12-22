@@ -1,11 +1,6 @@
 import { db, auth } from '../firebase.js';
 import { collection, query, where, getDocs, updateDoc, doc, setDoc, getDoc, orderBy, limit, addDoc, deleteDoc, runTransaction, serverTimestamp, arrayUnion } from 'firebase/firestore';
 
-function cleanRut(rut) {
-    if (!rut) return '';
-    return rut.toString().replace(/[^0-9kK]/g, '').toUpperCase();
-}
-
 export async function getUserProfileWithSubcollections(uid) {
     try {
         const userRef = doc(db, 'usuarios', uid);
@@ -429,50 +424,59 @@ export async function removeAvailabilitySlot(uid, slotId) {
     }
 }
 
-export async function vincularNidoFamiliar(uidUsuario, hijosArray) {
+function generarSecretoNido() {
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function crearNidoFamiliar(uidUsuario, hijosArray) {
     try {
         if (!Array.isArray(hijosArray) || hijosArray.length === 0) throw new Error("Debe ingresar al menos un hijo/bebé.");
-        let nidoId = null;
-        const nidosSnap = await getDocs(collection(db, "nidos"));
-        let nidoExistenteDoc = null;
-        for (const nidoDoc of nidosSnap.docs) {
-            const data = nidoDoc.data();
-            const hijosRegistrados = data.hijos || [];
-            const matchHijosArray = hijosRegistrados.some(h => hijosArray.some(nuevo => {
-                const cleanNuevoRut = cleanRut(nuevo.rut);
-                const cleanHijoRut = cleanRut(h.rut);
-                return cleanNuevoRut === cleanHijoRut;
-            }));
-            const matchAntiguo = data.rutBebe && hijosArray.some(nuevo => cleanRut(nuevo.rut) === cleanRut(data.rutBebe));
-            if (matchHijosArray || matchAntiguo) { nidoExistenteDoc = nidoDoc; break; }
-        }
-        if (!nidoExistenteDoc) {
-            const nuevoNidoRef = doc(collection(db, "nidos"));
-            nidoId = nuevoNidoRef.id;
-            await setDoc(nuevoNidoRef, {
-                hijos: hijosArray, padresUids: [uidUsuario], estado: 'activo', creadoEn: new Date().toISOString()
-            });
-        } else {
-            nidoId = nidoExistenteDoc.id;
-            const datosNido = nidoExistenteDoc.data();
-            const padresActuales = datosNido.padresUids || [];
-            if (!padresActuales.includes(uidUsuario)) {
-                try {
-                    await updateDoc(doc(db, "nidos", nidoId), { padresUids: arrayUnion(uidUsuario) });
-                } catch (error) {
-                    if (error.code === 'permission-denied') {
-                        console.error("El nido ya existe, pero no tienes permisos para unirte. Contacta al administrador.", error);
-                    }
-                    throw error;
-                }
-            }
-        }
-        await updateDoc(doc(db, "usuarios", uidUsuario), { nidoId: nidoId });
-        return nidoId;
+        const nuevoNidoRef = doc(collection(db, "nidos"));
+        await setDoc(nuevoNidoRef, {
+            hijos: hijosArray, padresUids: [uidUsuario], estado: 'activo', creadoEn: new Date().toISOString()
+        });
+        await updateDoc(doc(db, "usuarios", uidUsuario), { nidoId: nuevoNidoRef.id });
+        return nuevoNidoRef.id;
     } catch (error) {
-        console.error("Error al vincular el nido familiar:", error);
+        console.error("Error al crear el nido familiar:", error);
         throw error;
     }
+}
+
+export async function obtenerCodigoNido(nidoId) {
+    if (!nidoId) throw new Error("Falta el identificador del nido.");
+    const secretoRef = doc(db, "nidos", nidoId, "privado", "invitacion");
+    const secretoSnap = await getDoc(secretoRef);
+    let secreto = secretoSnap.exists() ? secretoSnap.data().secreto : null;
+    if (!secreto) {
+        secreto = generarSecretoNido();
+        await setDoc(secretoRef, { secreto, creadoEn: new Date().toISOString() });
+    }
+    return `${nidoId}.${secreto}`;
+}
+
+export async function unirseANidoConCodigo(uidUsuario, codigo) {
+    const texto = String(codigo || '').trim();
+    const punto = texto.indexOf('.');
+    const nidoId = punto > 0 ? texto.slice(0, punto) : '';
+    const secreto = punto > 0 ? texto.slice(punto + 1) : '';
+    if (!/^[A-Za-z0-9]{10,40}$/.test(nidoId) || !secreto) throw new Error("CODIGO_INVALIDO");
+    try {
+        await setDoc(doc(db, "nidos", nidoId, "miembros", uidUsuario), { secreto, creadoEn: new Date().toISOString() });
+    } catch (error) {
+        if (error.code === 'permission-denied') throw new Error("CODIGO_INVALIDO");
+        throw error;
+    }
+    try {
+        await updateDoc(doc(db, "nidos", nidoId), { padresUids: arrayUnion(uidUsuario) });
+    } catch (error) {
+        if (error.code === 'permission-denied') throw new Error("CODIGO_INVALIDO");
+        throw error;
+    }
+    await updateDoc(doc(db, "usuarios", uidUsuario), { nidoId });
+    return nidoId;
 }
 
 export async function deleteNidoProfile(nidoId) {
