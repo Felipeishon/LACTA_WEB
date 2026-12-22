@@ -1,6 +1,6 @@
 // Archivo: src/ui/account.js
 import { auth, db } from '../firebase.js';
-import { saveFichaCuidado, saveFichaAtencion, obtenerDatosNido, vincularNidoFamiliar } from '../api/firestore.js';
+import { saveFichaCuidado, saveFichaAtencion, obtenerDatosNido, crearNidoFamiliar, obtenerCodigoNido, unirseANidoConCodigo } from '../api/firestore.js';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { showToast } from './notifications.js';
 import { escapeHTML } from '../utils/html.js';
@@ -43,6 +43,12 @@ export async function openPerfilBebeModal(userData) {
           </label>
           <button type="submit" class="w-full bg-[#e87a30] text-white font-bold rounded-xl py-2.5 text-sm">Crear Nido</button>
         </form>
+        <div class="mt-4 pt-4 border-t border-gray-100 text-left">
+          <p class="text-xs font-bold text-gray-700 mb-1">¿Tu pareja ya registró el nido?</p>
+          <p class="text-[11px] text-gray-500 mb-2">Pídele el código de invitación (está en "Perfil de Nido") y pégalo aquí para unirte, en vez de crear uno nuevo.</p>
+          <input type="text" id="codigo-union-nido" placeholder="Código de invitación" class="w-full p-2 border border-gray-200 rounded text-xs" />
+          <button type="button" id="btn-unirse-nido" class="mt-2 w-full bg-gray-100 text-gray-800 font-bold rounded-xl py-2 text-xs">Unirme con código</button>
+        </div>
       `;
 
       const form = formSection.querySelector('form');
@@ -63,7 +69,7 @@ export async function openPerfilBebeModal(userData) {
         submitButton.disabled = true;
         submitButton.textContent = 'Creando...';
         try {
-          userData.nidoId = await vincularNidoFamiliar(userData.uid, [{ nombre, rut }]);
+          userData.nidoId = await crearNidoFamiliar(userData.uid, [{ nombre, rut }]);
           showToast('¡Nido creado con éxito!', 'success');
           modal.close();
           location.reload();
@@ -72,6 +78,30 @@ export async function openPerfilBebeModal(userData) {
           showToast('Error al crear el Nido.', 'error');
           submitButton.disabled = false;
           submitButton.textContent = 'Crear Nido';
+        }
+      });
+      formSection.querySelector('#btn-unirse-nido').addEventListener('click', async (event) => {
+        const botonUnirse = event.currentTarget;
+        const codigo = formSection.querySelector('#codigo-union-nido').value.trim();
+        if (!codigo) {
+          showToast('Pega el código de invitación.', 'warning');
+          return;
+        }
+
+        botonUnirse.disabled = true;
+        try {
+          userData.nidoId = await unirseANidoConCodigo(userData.uid, codigo);
+          showToast('¡Te uniste al nido!', 'success');
+          modal.close();
+          location.reload();
+        } catch (error) {
+          if (error.message === 'CODIGO_INVALIDO') {
+            showToast('Código inválido. Pídele a tu pareja que lo copie de nuevo.', 'error');
+          } else {
+            showToast('No se pudo unir al nido.', 'error');
+          }
+          console.error('Error al unirse al nido:', error);
+          botonUnirse.disabled = false;
         }
       });
       return;
@@ -154,6 +184,16 @@ export async function openPerfilBebeModal(userData) {
       </div>
 
       <div class="border-t border-gray-100 pt-3">
+        <h4 class="font-bold text-xs text-[#887263] uppercase mb-1">Código de invitación</h4>
+        <p class="text-[11px] text-gray-500 mb-2">Compártelo solo con la persona que quieras sumar al nido.</p>
+        <div class="flex gap-2">
+          <button type="button" id="btnVerCodigoNido" class="bg-[#e87a30] text-white text-xs font-bold px-3 py-1.5 rounded-lg">Ver código</button>
+          <button type="button" id="btnCopiarCodigoNido" class="hidden bg-gray-200 text-gray-700 text-xs font-bold px-3 py-1.5 rounded-lg">Copiar</button>
+        </div>
+        <p id="codigo-nido-texto" class="hidden mt-2 p-2 bg-gray-50 rounded text-[11px] font-mono break-all select-all"></p>
+      </div>
+
+      <div class="border-t border-gray-100 pt-3">
         <h4 class="font-bold text-xs text-[#887263] uppercase mb-1">Padres / Cuidadores Vinculados</h4>
         ${nombresPadresHtml}
       </div>
@@ -170,6 +210,28 @@ export async function openPerfilBebeModal(userData) {
     const formContainer = infoSection.querySelector('#form-add-hijo-container');
     const btnCancelar = infoSection.querySelector('#btnCancelarNuevoHijo');
     const btnGuardar = infoSection.querySelector('#btnGuardarNuevoHijo');
+
+    const btnVerCodigoNido = infoSection.querySelector('#btnVerCodigoNido');
+    const btnCopiarCodigoNido = infoSection.querySelector('#btnCopiarCodigoNido');
+    const codigoNidoTexto = infoSection.querySelector('#codigo-nido-texto');
+    btnVerCodigoNido.onclick = async () => {
+      btnVerCodigoNido.disabled = true;
+      try {
+        const codigo = await obtenerCodigoNido(userData.nidoId);
+        codigoNidoTexto.textContent = codigo;
+        codigoNidoTexto.classList.remove('hidden');
+        btnCopiarCodigoNido.classList.remove('hidden');
+      } catch (error) {
+        showToast('No se pudo obtener el código.', 'error');
+        console.error('Error al obtener el código del nido:', error);
+      } finally {
+        btnVerCodigoNido.disabled = false;
+      }
+    };
+    btnCopiarCodigoNido.onclick = async () => {
+      await navigator.clipboard.writeText(codigoNidoTexto.textContent);
+      showToast('Código copiado.', 'success');
+    };
 
     if (btnAbrirForm && formContainer) {
       btnAbrirForm.onclick = () => formContainer.classList.toggle('hidden');
