@@ -518,7 +518,8 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
           precioResumen.classList.remove('hidden');
           return null;
         }
-        const cotizacion = calcularCostoServicio(rango.inicio, rango.fin, tarifasAplicables);
+        const emiteBoleta = profesionalTarifasCache?.emiteBoleta !== false;
+        const cotizacion = calcularCostoServicio(rango.inicio, rango.fin, tarifasAplicables, { emiteBoleta });
         precioTotalSpan.textContent = formatearMontoCLP(cotizacion.total);
         const esConsejera = selectServicio.value === 'Consejería de Lactancia';
         const modalidadTxt = esConsejera ? ` · Modalidad ${tarifasAplicables.modalidadEfectiva}` : '';
@@ -1106,6 +1107,7 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
             direccion: userAddress,
             notas: userNotes,
             costoTotal: precioEstimado ? precioEstimado.total : 0,
+            emiteBoletaHonorarios: precioEstimado ? precioEstimado.emiteBoleta : (profesionalTarifasCache?.emiteBoleta !== false),
             tasaRetencionHonorarios: precioEstimado?.tasaRetencion ?? null,
             retencionHonorarios: precioEstimado?.retencionHonorarios ?? 0,
             liquidoPrestadora: precioEstimado?.liquidoPrestadora ?? 0,

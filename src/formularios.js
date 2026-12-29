@@ -266,7 +266,8 @@ export function initFormularios() {
       resumenPrecioDiv.classList.remove('hidden');
       return;
     }
-    const cotizacion = calcularCostoServicio(inicio, fin, tarifasAplicables);
+    const emiteBoleta = profesionalTarifasCache?.emiteBoleta !== false;
+    const cotizacion = calcularCostoServicio(inicio, fin, tarifasAplicables, { emiteBoleta });
     spanPrecioTotal.textContent = formatearMontoCLP(cotizacion.total);
     const modalidadTxt = /consejer/i.test(String(tipo || '')) ? ` · Modalidad ${tarifasAplicables.modalidadEfectiva}` : '';
     spanPrecioDesglose.textContent = `${formatearDesgloseSimple(cotizacion)}${modalidadTxt}`;
@@ -337,14 +338,16 @@ export function initFormularios() {
       let retencionHonorarios = 0;
       let liquidoPrestadora = 0;
       let tasaRetencionHonorarios = null;
+      let emiteBoletaHonorarios = profesionalTarifasCache?.emiteBoleta !== false;
       if (fechaInput?.value && hora?.value && profesionalTarifasCache && duracionInput?.value) {
           const start = new Date(`${fechaInput.value}T${hora.value}:00`);
           const end = calcularFechaFin(fechaInput.value, hora.value);
           const rolVal = servicio.value;
           if (end && end > start) {
             const objTarifas = obtenerTarifasAplicables(profesionalTarifasCache, rolVal);
-            const costo = calcularCostoServicio(start, end, objTarifas);
+            const costo = calcularCostoServicio(start, end, objTarifas, { emiteBoleta: emiteBoletaHonorarios });
             costoFinalGuardado = costo.total;
+            emiteBoletaHonorarios = costo.emiteBoleta;
             retencionHonorarios = costo.retencionHonorarios;
             liquidoPrestadora = costo.liquidoPrestadora;
             tasaRetencionHonorarios = costo.tasaRetencion;
@@ -360,6 +363,7 @@ export function initFormularios() {
           uid: currentUser ? currentUser.uid : null,
           email: currentUser ? currentUser.email : (data.email || 'Anónimo'),
           costoTotal: costoFinalGuardado,
+          emiteBoletaHonorarios,
           tasaRetencionHonorarios,
           retencionHonorarios,
           liquidoPrestadora,

@@ -63,14 +63,38 @@ export function obtenerTarifasAplicables(tarifas, tipoServicio, modalidad) {
 }
 
 /**
+ * Convierte un monto líquido (lo que la prestadora quiere recibir) al precio final
+ * que paga la familia, sumando la retención de honorarios vigente.
+ * Ej.: líquido $30.000 con retención 15,25% -> precio final $35.398,23.
+ */
+export function precioFinalDesdeLiquido(montoLiquido, tasa = TASA_RETENCION_HONORARIOS) {
+  const liquido = Number(montoLiquido) || 0;
+  const t = Number.isFinite(Number(tasa)) ? Number(tasa) : TASA_RETENCION_HONORARIOS;
+  const factor = 1 - (t / 100);
+  if (!(factor > 0)) return Math.round(liquido);
+  return Math.round((liquido / factor) * 100) / 100;
+}
+
+/**
+ * Convierte un precio final (lo que paga la familia) al monto líquido equivalente
+ * después de descontar la retención de honorarios.
+ * Ej.: precio final $35.398,23 con retención 15,25% -> líquido $30.000.
+ */
+export function liquidoDesdePrecioFinal(montoFinal, tasa = TASA_RETENCION_HONORARIOS) {
+  const monto = Number(montoFinal) || 0;
+  const t = Number.isFinite(Number(tasa)) ? Number(tasa) : TASA_RETENCION_HONORARIOS;
+  return Math.round(monto * (1 - (t / 100)));
+}
+
+/**
  * Calcula el costo total de un servicio dividiendo el tiempo hora por hora
  * para aplicar la tarifa correspondiente (Base, Fin de Semana, Feriado).
  * 
  * @param {Date} fechaInicio 
  * @param {Date} fechaFin 
  * @param {Object} tarifas Objeto {baseHora, finDeSemanaHora, festivoHora}
- * @param {Object} [opciones] { tasaRetencion?: number }
- * @returns {Object} { total, desglose, horas, retencionHonorarios, liquidoPrestadora, tasaRetencion }
+ * @param {Object} [opciones] { emiteBoleta?: boolean, tasaRetencion?: number }
+ * @returns {Object} { total, desglose, horas, retencionHonorarios, liquidoPrestadora, tasaRetencion, emiteBoleta }
  */
 export function calcularCostoServicio(fechaInicio, fechaFin, tarifas, opciones = {}) {
   let totalCost = 0;
@@ -133,10 +157,11 @@ export function calcularCostoServicio(fechaInicio, fechaFin, tarifas, opciones =
   }
 
   const total = Math.round(totalCost);
-  const tasaRetencion = Number.isFinite(opciones?.tasaRetencion)
-    ? opciones.tasaRetencion
-    : TASA_RETENCION_HONORARIOS;
-  const retencionHonorarios = Math.round(total * tasaRetencion / 100);
+  const emiteBoleta = opciones?.emiteBoleta !== false;
+  const tasaRetencion = emiteBoleta
+    ? (Number.isFinite(opciones?.tasaRetencion) ? opciones.tasaRetencion : TASA_RETENCION_HONORARIOS)
+    : null;
+  const retencionHonorarios = emiteBoleta ? Math.round(total * tasaRetencion / 100) : 0;
   const liquidoPrestadora = total - retencionHonorarios;
 
   return {
@@ -149,7 +174,8 @@ export function calcularCostoServicio(fechaInicio, fechaFin, tarifas, opciones =
     feriados,
     retencionHonorarios,
     liquidoPrestadora,
-    tasaRetencion
+    tasaRetencion,
+    emiteBoleta
   };
 }
 
@@ -195,6 +221,9 @@ export function formatearDesgloseSimple(cotizacion) {
 export function obtenerMontosHonorariosReserva(app) {
   const total = Number(app?.costoTotal) || 0;
   if (total <= 0) return null;
+  if (app?.emiteBoletaHonorarios === false) {
+    return { total, tasa: 0, retencion: 0, liquido: total, conBoleta: false };
+  }
   const tasaGuardada = Number(app?.tasaRetencionHonorarios);
   const tasa = Number.isFinite(tasaGuardada) && app?.tasaRetencionHonorarios !== null && app?.tasaRetencionHonorarios !== ''
     ? tasaGuardada
@@ -203,5 +232,5 @@ export function obtenerMontosHonorariosReserva(app) {
   const retencion = retencionGuardada !== undefined && retencionGuardada !== null && Number.isFinite(Number(retencionGuardada))
     ? Number(retencionGuardada)
     : Math.round(total * tasa / 100);
-  return { total, tasa, retencion, liquido: total - retencion };
+  return { total, tasa, retencion, liquido: total - retencion, conBoleta: true };
 }
