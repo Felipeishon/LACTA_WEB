@@ -2,6 +2,8 @@ import { showToast } from '../ui/notifications.js';
 import { fetchServiceAppointments, actualizarEstadoCita } from '../api/firestore.js';
 import { escapeHTML } from '../utils/html.js';
 import { formatDateRange } from '../utils/helpers.js';
+import { formatearMontoCLP, obtenerMontosHonorariosReserva } from '../utils/pricing.js';
+import { htmlToggleRetencionHonorarios, enlazarToggleRetencionHonorarios } from '../ui/honorariosAgenda.js';
 import { renderPrestadorEvaluaciones, renderPrestadorFichas } from './prestador.js';
 import { renderTarifasForm } from './shared/tarifas.js';
 import { renderCuidadoraDisponibilidad } from './cuidadora/disponibilidad.js';
@@ -24,6 +26,7 @@ export async function renderCuidadoraTab(activeTab, userData, openFichaCuidadoMo
       <div class="glass-panel p-8 rounded-2xl border-t-4 border-[#887263] mb-8">
         <h2 class="text-2xl font-black text-[#181411]">Mi Agenda 📅</h2>
         <p class="text-[#887263] text-sm">Gestiona la aprobación y atención de tus citas.</p>
+        ${htmlToggleRetencionHonorarios()}
       </div>
       ${appointments.length > 0 ? `<div class="space-y-4" id="cuidadora-turnos-list">${appointments.map(app => {
           const estado = app.estado || 'Pendiente';
@@ -44,6 +47,14 @@ export async function renderCuidadoraTab(activeTab, userData, openFichaCuidadoMo
           ) || [app.fecha, app.hora].filter(Boolean).join(' ');
           const fechaHoraSafe = escapeHTML(fechaHora);
           const emailSafe = escapeHTML(app.email || '');
+
+          const montos = obtenerMontosHonorariosReserva(app);
+          const montosHtml = montos
+            ? `<div class="mt-2 pt-2 border-t border-gray-100 text-xs text-gray-600">
+                 <p><strong>Total:</strong> ${formatearMontoCLP(montos.total)}</p>
+                 ${montos.conBoleta ? `<p class="honorarios-detalle text-[11px] text-gray-500">Retención honorarios (${String(montos.tasa).replace('.', ',')}%): ${formatearMontoCLP(montos.retencion)} · Líquido a recibir: ${formatearMontoCLP(montos.liquido)}</p>` : ''}
+               </div>`
+            : '';
 
           let actionButtons = '';
 
@@ -75,6 +86,7 @@ export async function renderCuidadoraTab(activeTab, userData, openFichaCuidadoMo
               <p class="text-sm text-gray-600 mt-1">Cliente: ${emailSafe}</p>
               <p class="text-xs text-gray-600 mt-1"><strong>Tel:</strong> <a href="tel:${escapeHTML(app.telefono || '')}" class="text-[#e87a30] hover:underline font-semibold">${escapeHTML(app.telefono || 'No registrado')}</a></p>
               <p class="text-xs text-gray-600"><strong>Dir:</strong> ${escapeHTML(app.direccion || 'No registrada')}</p>
+              ${montosHtml}
             </div>
             <div>
               ${actionButtons}
@@ -87,6 +99,8 @@ export async function renderCuidadoraTab(activeTab, userData, openFichaCuidadoMo
         </div>
       `}
     `;
+
+    enlazarToggleRetencionHonorarios();
 
     // Handler para Aprobar
     dashboardContent.querySelectorAll('.btn-aprobar-cita').forEach(btn => {

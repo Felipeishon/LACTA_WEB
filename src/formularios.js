@@ -4,7 +4,7 @@ import { getActiveProfessionals, getAvailableHoursForProfessional } from './api/
 import { showToast } from './ui/notifications.js';
 import { formatRut } from './rut.js';
 import { initAuthHandlers } from './auth.js';
-import { calcularCostoServicio } from './utils/pricing.js';
+import { calcularCostoServicio, obtenerTarifasAplicables, formatearDesgloseSimple, formatearMontoCLP } from './utils/pricing.js';
 import { emailService } from './api/emailService.js';
 
 export function initFormularios() {
@@ -46,6 +46,7 @@ export function initFormularios() {
   
   const aviso = document.getElementById('avisoHorario') || document.getElementById('avisoHorarioAnon');
   const avisoReserva = document.getElementById('avisoReserva') || document.getElementById('avisoReservaAnon');
+  const duracionInput = document.getElementById('duracion') || document.getElementById('duracionAnon');
   const modalAgendarCita = document.getElementById('modalAgendarCita');
 
   const profesionalSelect = document.getElementById('profesionalId') || document.getElementById('profesionalIdAnon') || document.getElementById('profesional');
@@ -63,6 +64,9 @@ export function initFormularios() {
   if (servicio && profesionalSelect) {
     servicio.addEventListener('change', async (e) => {
       const selectedService = e.target.value;
+      profesionalTarifasCache = null;
+      profesionalEmailCache = '';
+      if (resumenPrecioDiv) resumenPrecioDiv.classList.add('hidden');
       if (!selectedService) {
         labelProfesional.classList.add('hidden');
         profesionalSelect.disabled = true;
@@ -158,6 +162,7 @@ export function initFormularios() {
       } catch(err) {
         console.error("Error al cargar tarifas del profesional:", err);
       }
+      procesarCalculoCita();
     });
   }
 
@@ -233,6 +238,42 @@ export function initFormularios() {
     return true;
   }
 
+  function calcularFechaFin(fechaVal, horaVal) {
+    const inicio = new Date(`${fechaVal}T${horaVal}:00`);
+    if (isNaN(inicio.getTime())) return null;
+    if (fechaFinInput?.value && horaFinInput?.value) {
+      const fin = new Date(`${fechaFinInput.value}T${horaFinInput.value}:00`);
+      if (!isNaN(fin.getTime()) && fin > inicio) return fin;
+    }
+    const horas = parseInt(duracionInput?.value, 10);
+    const duracionHoras = horas > 0 ? horas : 1;
+    return new Date(inicio.getTime() + duracionHoras * 60 * 60 * 1000);
+  }
+
+  function mostrarResumenPrecio(inicio, fin, tipo) {
+    if (!resumenPrecioDiv || !spanPrecioTotal || !spanPrecioDesglose) return;
+    if (!profesionalTarifasCache) {
+      spanPrecioTotal.textContent = 'No disponible';
+      spanPrecioDesglose.textContent = 'La profesional aún no tiene tarifas configuradas.';
+      resumenPrecioDiv.classList.remove('hidden');
+      return;
+    }
+    const tarifasAplicables = obtenerTarifasAplicables(profesionalTarifasCache, tipo);
+    const tieneTarifa = tarifasAplicables.baseHora > 0 || tarifasAplicables.finDeSemanaHora > 0 || tarifasAplicables.festivoHora > 0;
+    if (!tieneTarifa) {
+      spanPrecioTotal.textContent = 'No disponible';
+      spanPrecioDesglose.textContent = 'La profesional aún no tiene tarifas configuradas.';
+      resumenPrecioDiv.classList.remove('hidden');
+      return;
+    }
+    const emiteBoleta = profesionalTarifasCache?.emiteBoleta !== false;
+    const cotizacion = calcularCostoServicio(inicio, fin, tarifasAplicables, { emiteBoleta });
+    spanPrecioTotal.textContent = formatearMontoCLP(cotizacion.total);
+    const modalidadTxt = /consejer/i.test(String(tipo || '')) ? ` · Modalidad ${tarifasAplicables.modalidadEfectiva}` : '';
+    spanPrecioDesglose.textContent = `${formatearDesgloseSimple(cotizacion)}${modalidadTxt}`;
+    resumenPrecioDiv.classList.remove('hidden');
+  }
+
   function procesarCalculoCita() {
     const esValido = validarHorario(); 
     if (!esValido) {
@@ -240,49 +281,21 @@ export function initFormularios() {
       return false;
     }
 
-    // Si el HTML no tiene implementados inputs de fin, estimamos por defecto 1 hora para cálculo en vivo
-    const fFinVal = fechaFinInput?.value || fechaInput?.value;
-    const hFinVal = horaFinInput?.value || (hora?.value ? `${parseInt(hora.value.split(':')[0]) + 1}:00`.padStart(5, '0') : null);
-
-    if (!fechaInput?.value || !hora?.value || !fFinVal || !hFinVal || !profesionalTarifasCache) {
+    if (!fechaInput?.value || !hora?.value || (profesionalSelect && !profesionalSelect.value)) {
       if (resumenPrecioDiv) resumenPrecioDiv.classList.add('hidden');
       return true;
     }
 
     const dateInicio = new Date(`${fechaInput.value}T${hora.value}:00`);
-    const dateFin = new Date(`${fFinVal}T${hFinVal}:00`);
+    const dateFin = calcularFechaFin(fechaInput.value, hora.value);
 
-    if (dateFin <= dateInicio) {
-       aviso.textContent = 'La fecha/hora de fin debe ser posterior a la de inicio.';
+    if (!dateFin || dateFin <= dateInicio) {
+       if (aviso) aviso.textContent = 'La fecha/hora de fin debe ser posterior a la de inicio.';
        if (resumenPrecioDiv) resumenPrecioDiv.classList.add('hidden');
        return false;
     }
 
-    const tipo = servicio?.value;
-    let tarifasAplicables = { baseHora: 0, finDeSemanaHora: 0, festivoHora: 0 };
-    
-    if (tipo === 'cuidadora') {
-       tarifasAplicables = {
-         baseHora: profesionalTarifasCache.cuidadoraBase || 0,
-         finDeSemanaHora: profesionalTarifasCache.cuidadoraFinde || 0,
-         festivoHora: profesionalTarifasCache.cuidadoraFinde || 0
-       };
-    } else if (tipo === 'consejera') {
-       tarifasAplicables = {
-         baseHora: profesionalTarifasCache.consejeraPresencialBase || 0,
-         finDeSemanaHora: profesionalTarifasCache.consejeraPresencialFinde || 0,
-         festivoHora: profesionalTarifasCache.consejeraPresencialFinde || 0
-       };
-    }
-
-    const cotizacion = calcularCostoServicio(dateInicio, dateFin, tarifasAplicables);
-
-    if (resumenPrecioDiv && spanPrecioTotal && spanPrecioDesglose) {
-       spanPrecioTotal.textContent = `$${cotizacion.total.toLocaleString('cl-CL')}`;
-       spanPrecioDesglose.textContent = cotizacion.desglose;
-       resumenPrecioDiv.classList.remove('hidden');
-    }
-
+    mostrarResumenPrecio(dateInicio, dateFin, servicio?.value);
     return true;
   }
 
@@ -291,6 +304,7 @@ export function initFormularios() {
   if (hora) hora.addEventListener('change', procesarCalculoCita);
   if (fechaFinInput) fechaFinInput.addEventListener('change', procesarCalculoCita);
   if (horaFinInput) horaFinInput.addEventListener('change', procesarCalculoCita);
+  if (duracionInput) duracionInput.addEventListener('input', procesarCalculoCita);
 
   if (formReserva) {
     formReserva.addEventListener('submit', async (e) => {
@@ -321,23 +335,23 @@ export function initFormularios() {
 
       // Calcular costo final para asegurar que se guarde correctamente en la base de datos
       let costoFinalGuardado = 0;
-      if (fechaInput?.value && hora?.value && profesionalTarifasCache) {
-          const fFinVal = fechaFinInput?.value || fechaInput.value;
-          const hFinVal = horaFinInput?.value || `${parseInt(hora.value.split(':')[0]) + 1}:00`.padStart(5, '0');
-          
+      let retencionHonorarios = 0;
+      let liquidoPrestadora = 0;
+      let tasaRetencionHonorarios = null;
+      let emiteBoletaHonorarios = profesionalTarifasCache?.emiteBoleta !== false;
+      if (fechaInput?.value && hora?.value && profesionalTarifasCache && duracionInput?.value) {
           const start = new Date(`${fechaInput.value}T${hora.value}:00`);
-          const end = new Date(`${fFinVal}T${hFinVal}:00`);
+          const end = calcularFechaFin(fechaInput.value, hora.value);
           const rolVal = servicio.value;
-          
-          let objTarifas = {};
-          if (rolVal === 'cuidadora') {
-            objTarifas = { baseHora: profesionalTarifasCache.cuidadoraBase || 0, finDeSemanaHora: profesionalTarifasCache.cuidadoraFinde || 0, festivoHora: profesionalTarifasCache.cuidadoraFinde || 0 };
-          } else if (rolVal === 'consejera') {
-            objTarifas = { baseHora: profesionalTarifasCache.consejeraPresencialBase || 0, finDeSemanaHora: profesionalTarifasCache.consejeraPresencialFinde || 0, festivoHora: profesionalTarifasCache.consejeraPresencialFinde || 0 };
+          if (end && end > start) {
+            const objTarifas = obtenerTarifasAplicables(profesionalTarifasCache, rolVal);
+            const costo = calcularCostoServicio(start, end, objTarifas, { emiteBoleta: emiteBoletaHonorarios });
+            costoFinalGuardado = costo.total;
+            emiteBoletaHonorarios = costo.emiteBoleta;
+            retencionHonorarios = costo.retencionHonorarios;
+            liquidoPrestadora = costo.liquidoPrestadora;
+            tasaRetencionHonorarios = costo.tasaRetencion;
           }
-          
-          const costo = calcularCostoServicio(start, end, objTarifas);
-          costoFinalGuardado = costo.total;
       }
 
       btnSubmit.textContent = 'Enviando...';
@@ -349,6 +363,10 @@ export function initFormularios() {
           uid: currentUser ? currentUser.uid : null,
           email: currentUser ? currentUser.email : (data.email || 'Anónimo'),
           costoTotal: costoFinalGuardado,
+          emiteBoletaHonorarios,
+          tasaRetencionHonorarios,
+          retencionHonorarios,
+          liquidoPrestadora,
           creadoEn: new Date().toISOString(),
           estado: 'pendiente'
         });

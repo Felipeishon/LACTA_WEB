@@ -408,6 +408,14 @@
           <input type="number" name="duracion" id="duracion" min="1" max="40" required class="w-full mt-1 p-2 border rounded focus:outline-none focus:ring-2 focus:ring-[#e87a30]/50" aria-label="Duración" />
         </label>
 
+        <div id="resumenPrecio" class="hidden bg-[#fff7ef] border border-[#f3d3b5] rounded-xl p-3">
+          <div class="flex justify-between items-center gap-3">
+            <span class="text-sm font-bold text-[#181411]">Total a pagar</span>
+            <span id="precioTotal" class="text-lg font-black text-[#e87a30]"></span>
+          </div>
+          <p id="precioDesglose" class="text-xs text-[#887263] mt-1"></p>
+        </div>
+
         <span id="avisoHorario" class="text-xs text-[#e87a30] font-medium"></span>
         <span id="avisoReserva" class="text-xs text-red-600 font-medium"></span>
         <button type="submit" class="bg-[#e87a30] text-white font-bold rounded-full py-3 mt-4 hover:bg-[#d66a20] transition-colors active:scale-95 shadow-md">Confirmar Reserva</button>
