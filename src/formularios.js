@@ -149,7 +149,7 @@ export function initFormularios() {
 
       // Obtener tarifas del profesional seleccionado
       try {
-        const docSnap = await getDoc(doc(db, 'usuarios', profId));
+        const docSnap = await getDoc(doc(db, 'directorio', profId));
         if (docSnap.exists()) {
           const profesionalData = docSnap.data();
           profesionalTarifasCache = profesionalData.tarifas || null;

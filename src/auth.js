@@ -1,5 +1,5 @@
 import { db, auth } from './firebase.js';
-import { doc, setDoc, getDoc } from 'firebase/firestore'; // <-- Agregado getDoc
+import { doc, getDoc, writeBatch } from 'firebase/firestore';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { showToast } from './ui/notifications.js';
 import { emailService } from './api/emailService.js';
@@ -33,7 +33,8 @@ export function initAuthHandlers() {
       try {
         const userCredential = await createUserWithEmailAndPassword(auth, data.email, data.password);
         const user = userCredential.user;
-        await setDoc(doc(db, "usuarios", user.uid), {
+        const batch = writeBatch(db);
+        batch.set(doc(db, "usuarios", user.uid), {
           uid: user.uid,
           nombre: data.nombre,
           rut: data.rut,
@@ -53,6 +54,12 @@ export function initAuthHandlers() {
           fechaRegistro: new Date().toISOString(),
           estado: 'activo'
         });
+        batch.set(doc(db, "directorio", user.uid), {
+          nombre: data.nombre,
+          rol: ['padre'],
+          estado: 'activo'
+        });
+        await batch.commit();
 
         await emailService.sendWelcomeParent(data.nombre, data.email);
 
@@ -115,7 +122,8 @@ export function initAuthHandlers() {
 
         const userCredential = await createUserWithEmailAndPassword(auth, data.email, data.password);
         const user = userCredential.user;
-        await setDoc(doc(db, "usuarios", user.uid), {
+        const batch = writeBatch(db);
+        batch.set(doc(db, "usuarios", user.uid), {
           uid: user.uid,
           nombre: data.nombre,
           rut: data.rut,
@@ -127,6 +135,13 @@ export function initAuthHandlers() {
           fechaRegistro: new Date().toISOString(),
           estado: 'pendiente'
         });
+        batch.set(doc(db, "directorio", user.uid), {
+          nombre: data.nombre,
+          rol: rolesSeleccionados,
+          estado: 'pendiente',
+          email: data.email
+        });
+        await batch.commit();
 
         await Promise.allSettled([
           emailService.sendPendingPrestador(data.nombre, data.email, rolesSeleccionados),

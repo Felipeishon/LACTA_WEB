@@ -1,5 +1,20 @@
 import { db, auth } from '../firebase.js';
-import { collection, query, where, getDocs, updateDoc, doc, setDoc, getDoc, orderBy, limit, addDoc, deleteDoc, runTransaction, serverTimestamp, arrayUnion } from 'firebase/firestore';
+import { collection, query, where, getDocs, updateDoc, doc, setDoc, getDoc, orderBy, limit, addDoc, deleteDoc, runTransaction, serverTimestamp, arrayUnion, writeBatch } from 'firebase/firestore';
+
+export function buildDirectorioData(usuario) {
+    const roles = Array.isArray(usuario.rol) ? usuario.rol : [usuario.rol].filter(Boolean);
+    const esPrestador = roles.some(rol => ['consejera', 'cuidadora'].includes(rol));
+    const data = {
+        nombre: String(usuario.nombre || '').trim(),
+        rol: roles,
+        estado: usuario.estado
+    };
+    if (esPrestador) {
+        data.email = String(usuario.email || '').trim();
+        if (usuario.tarifas) data.tarifas = usuario.tarifas;
+    }
+    return data;
+}
 
 export async function getUserProfileWithSubcollections(uid) {
     try {
@@ -203,7 +218,7 @@ export async function getPendingPrestadores() {
 
 export async function getActiveProfessionals(rolStr) {
     try {
-        const q = query(collection(db, "usuarios"), where("estado", "==", "activo"), where("rol", "array-contains", rolStr));
+        const q = query(collection(db, "directorio"), where("estado", "==", "activo"), where("rol", "array-contains", rolStr));
         const snap = await getDocs(q);
         return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     } catch (error) {
@@ -231,6 +246,19 @@ export async function getAllUsers() {
         console.error("Error al obtener todos los usuarios:", error);
         throw error;
     }
+}
+
+export async function syncDirectorio() {
+    const snap = await getDocs(collection(db, "usuarios"));
+    const docs = snap.docs;
+    for (let i = 0; i < docs.length; i += 400) {
+        const batch = writeBatch(db);
+        docs.slice(i, i + 400).forEach(userDoc => {
+            batch.set(doc(db, 'directorio', userDoc.id), buildDirectorioData(userDoc.data()));
+        });
+        await batch.commit();
+    }
+    return docs.length;
 }
 
 export async function getAllNidos() {
@@ -291,7 +319,12 @@ export async function updateUserProfile(uid, updateData) {
         if (!adminSnap.exists() || !Array.isArray(adminSnap.data().rol) || !adminSnap.data().rol.includes('admin')) {
             throw new Error('La cuenta actual no tiene permisos de administrador.');
         }
+        const userSnap = await transaction.get(userRef);
         transaction.update(userRef, changes);
+        transaction.set(doc(db, 'directorio', uid), buildDirectorioData({
+            ...changes,
+            tarifas: userSnap.exists() ? userSnap.data().tarifas : null
+        }));
         transaction.set(auditLogRef, {
             adminUid, action: 'UPDATE_USER', targetType: 'USER', targetId: uid, changes, timestamp: serverTimestamp()
         });
@@ -312,6 +345,7 @@ export async function deleteUserProfile(uid) {
             throw new Error('La cuenta actual no tiene permisos de administrador.');
         }
         transaction.update(userRef, { estado: 'inactivo' });
+        transaction.set(doc(db, 'directorio', uid), { estado: 'inactivo' }, { merge: true });
         transaction.set(auditLogRef, {
             adminUid, action: 'DELETE_USER', targetType: 'USER', targetId: uid, reason: 'Desactivado desde el panel de administración.', timestamp: serverTimestamp()
         });
@@ -360,6 +394,7 @@ export async function saveConsejeraSchedule(uid, horarios) {
 export async function saveUserTarifas(uid, tarifas) {
     try {
         await updateDoc(doc(db, "usuarios", uid), { tarifas });
+        await updateDoc(doc(db, "directorio", uid), { tarifas });
     } catch (error) {
         console.error("Error guardando tarifas:", error);
         throw error;
