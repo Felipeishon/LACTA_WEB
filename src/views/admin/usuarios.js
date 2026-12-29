@@ -3,7 +3,7 @@ import { showToast } from '../../ui/notifications.js';
 import { emailService } from '../../api/emailService.js';
 import {
   getPendingUsers, getAllUsers, getLatestUsers,
-  updateUserProfile, deleteUserProfile
+  updateUserProfile, deleteUserProfile, syncDirectorio
 } from '../../api/firestore.js';
 import { approveUserWithAudit } from '../../api/admin.js';
 import { escapeHTML } from '../../utils/html.js';
@@ -99,19 +99,42 @@ async function loadAllUsersTable() {
           && (!status || user.estado === status);
       });
 
+      const attachSyncDirectorio = () => {
+        const btnSync = document.getElementById('btn-sync-directorio');
+        if (!btnSync) return;
+        btnSync.addEventListener('click', async () => {
+          btnSync.disabled = true;
+          const textoOriginal = btnSync.textContent;
+          btnSync.textContent = 'Sincronizando...';
+          try {
+            const total = await syncDirectorio();
+            showToast(`Directorio sincronizado (${total} cuentas).`, 'success');
+          } catch (error) {
+            console.error('Error al sincronizar directorio:', error);
+            showToast('No se pudo sincronizar el directorio.', 'error');
+          } finally {
+            btnSync.disabled = false;
+            btnSync.textContent = textoOriginal;
+          }
+        });
+      };
+
       if (filteredUsers.length === 0) {
         container.innerHTML = `
-          <div class="flex justify-end mb-4">
+          <div class="flex justify-end gap-2 mb-4">
+            <button type="button" id="btn-sync-directorio" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg text-sm transition">🔄 Sincronizar directorio</button>
             <button type="button" id="btn-export-users" class="bg-[#e87a30] hover:bg-[#d66a20] text-white font-bold py-2 px-4 rounded-lg text-sm transition">📥 Exportar CSV</button>
           </div>
           <p class="text-center py-8 text-gray-400 italic">No hay usuarios que coincidan.</p>
         `;
+        attachSyncDirectorio();
         document.getElementById('btn-export-users').addEventListener('click', () => exportUsersToCsv(filteredUsers));
         return;
       }
 
       container.innerHTML = `
-        <div class="flex justify-end mb-4">
+        <div class="flex justify-end gap-2 mb-4">
+          <button type="button" id="btn-sync-directorio" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg text-sm transition">🔄 Sincronizar directorio</button>
           <button type="button" id="btn-export-users" class="bg-[#e87a30] hover:bg-[#d66a20] text-white font-bold py-2 px-4 rounded-lg text-sm transition">📥 Exportar CSV</button>
         </div>
         <div class="overflow-x-auto w-full rounded-lg border border-gray-200">
@@ -158,6 +181,7 @@ async function loadAllUsersTable() {
         </div>
       `;
 
+      attachSyncDirectorio();
       document.getElementById('btn-export-users').addEventListener('click', () => exportUsersToCsv(filteredUsers));
 
       container.querySelectorAll('.btn-edit-user').forEach(button => {

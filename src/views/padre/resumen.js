@@ -134,7 +134,7 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
           let profEmail = app?.profesionalEmail || '';
           if (!profEmail && prof && prof !== 'asignacion_automatica') {
             try {
-              const professionalSnap = await getDoc(doc(db, 'usuarios', prof));
+              const professionalSnap = await getDoc(doc(db, 'directorio', prof));
               profEmail = professionalSnap.exists() ? professionalSnap.data().email || '' : '';
             } catch (error) {
               console.error('No se pudo obtener el correo de la profesional:', error);
@@ -273,7 +273,7 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
               let profEmail = app?.profesionalEmail || '';
               if (!profEmail) {
                 try {
-                  const professionalSnap = await getDoc(doc(db, 'usuarios', profId));
+                  const professionalSnap = await getDoc(doc(db, 'directorio', profId));
                   profEmail = professionalSnap.exists() ? professionalSnap.data().email || '' : '';
                 } catch (error) {
                   console.error('No se pudo obtener el correo de la profesional:', error);
@@ -560,11 +560,11 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
             let bloqueoPorReglas = false;
             
             try {
-              const q = query(collection(db, 'usuarios'), where('rol', 'array-contains', rolBuscado));
+              const q = query(collection(db, 'directorio'), where('rol', 'array-contains', rolBuscado));
               const querySnapshot = await getDocs(q);
               
               if (querySnapshot.empty) {
-                const qAntiguo = query(collection(db, 'usuarios'), where('rol', '==', rolBuscado));
+                const qAntiguo = query(collection(db, 'directorio'), where('rol', '==', rolBuscado));
                 const snapAntiguo = await getDocs(qAntiguo);
                 snapAntiguo.forEach((doc) => {
                   const prof = doc.data();

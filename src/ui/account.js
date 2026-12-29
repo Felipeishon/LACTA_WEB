@@ -132,7 +132,7 @@ export async function openPerfilBebeModal(userData) {
     
     const nombresPadresPromises = padresUids.map(async (pUid) => {
       try {
-        const pDoc = await getDoc(doc(db, 'usuarios', pUid));
+        const pDoc = await getDoc(doc(db, 'directorio', pUid));
         if (pDoc.exists()) {
           const pData = pDoc.data();
           const esActual = pUid === userData.uid ? ' (Tú)' : '';
@@ -445,7 +445,7 @@ async function capturarSnapshotNido(nidoId) {
 
     const nombresPromises = padresUids.map(async (uid) => {
       try {
-        const pDoc = await getDoc(doc(db, 'usuarios', uid));
+        const pDoc = await getDoc(doc(db, 'directorio', uid));
         return pDoc.exists() ? (pDoc.data().nombre || null) : null;
       } catch { return null; }
     });
