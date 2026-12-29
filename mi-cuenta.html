@@ -111,6 +111,18 @@
         <label class="text-[#181411] font-medium text-sm">Duración Estimada (Horas):
           <input type="number" name="duracion" id="duracion" min="1" max="24" required class="w-full mt-1 p-2 rounded border border-[#e5dfdc]" />
         </label>
+        <div id="resumenPrecio" class="hidden bg-[#fff7ef] border border-[#f3d3b5] rounded-xl p-3">
+          <div class="flex justify-between items-center gap-3">
+            <span class="text-sm font-bold text-[#181411]">Precio estimado</span>
+            <span id="precioTotal" class="text-lg font-black text-[#e87a30]"></span>
+          </div>
+          <p id="precioDesglose" class="text-xs text-[#887263] mt-1"></p>
+          <label class="flex items-center gap-2 text-xs text-[#181411] font-medium mt-2 cursor-pointer">
+            <input type="checkbox" id="desglosarHonorarios" class="accent-[#e87a30]">
+            Desglosar boleta de honorarios
+          </label>
+          <p id="precioRetencion" class="hidden text-xs text-[#887263] mt-1"></p>
+        </div>
         <span id="avisoHorario" class="text-xs text-[#e87a30]"></span>
         <span id="avisoReserva" class="text-xs text-red-600"></span>
         <button type="submit" class="bg-[#e87a30] text-white font-bold rounded-full py-2 mt-2 hover:bg-[#d66a20] transition-colors">Confirmar Reserva</button>

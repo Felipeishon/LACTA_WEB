@@ -2,6 +2,7 @@ import { db } from '../../firebase.js';
 import { collection, addDoc, query, where, getDocs, doc, updateDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { fetchUserAppointments, obtenerDatosNido, actualizarEstadoCita, updateAppointmentDateTime } from '../../api/firestore.js';
 import { escapeHTML } from '../../utils/html.js';
+import { calcularCostoServicio, obtenerTarifasAplicables } from '../../utils/pricing.js';
 import { formatDateRange } from '../../utils/helpers.js';
 import { showToast } from '../../ui/notifications.js';
 import { showConfirmModal } from '../../modales.js';
@@ -430,6 +431,19 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
                 <textarea id="cita-notas" rows="2" placeholder="Detalles o requerimientos especiales..." class="w-full p-2.5 border rounded-xl text-sm bg-white"></textarea>
               </div>
 
+              <div id="cita-resumen-precio" class="hidden bg-[#fff7ef] border border-[#f3d3b5] rounded-xl p-3">
+                <div class="flex justify-between items-center gap-3">
+                  <span class="text-sm font-bold text-[#181411]">Precio estimado</span>
+                  <span id="cita-precio-total" class="text-lg font-black text-[#e87a30]"></span>
+                </div>
+                <p id="cita-precio-desglose" class="text-xs text-[#887263] mt-1"></p>
+                <label class="flex items-center gap-2 text-xs text-[#181411] font-medium mt-2 cursor-pointer">
+                  <input type="checkbox" id="cita-desglosar-honorarios" class="accent-[#e87a30]">
+                  Desglosar boleta de honorarios
+                </label>
+                <p id="cita-precio-retencion" class="hidden text-xs text-[#887263] mt-1"></p>
+              </div>
+
               <div class="flex justify-end gap-3 pt-2">
                 <button type="button" id="btn-cancelar-cita" class="px-4 py-2 rounded-xl text-sm font-bold text-gray-600 hover:bg-gray-100 transition">Cancelar</button>
                 <button type="submit" id="btn-submit-cita" class="bg-[#e87a30] hover:bg-[#d66a20] text-white px-5 py-2 rounded-xl text-sm font-bold transition shadow-md disabled:bg-gray-300 disabled:cursor-not-allowed">Confirmar Cita</button>
@@ -458,6 +472,74 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
       const containerModalidad = document.getElementById('container-modalidad');
       const containerDireccion = document.getElementById('container-direccion');
       const inputDireccion = document.getElementById('cita-direccion');
+      const precioResumen = document.getElementById('cita-resumen-precio');
+      const precioTotalSpan = document.getElementById('cita-precio-total');
+      const precioDesgloseSpan = document.getElementById('cita-precio-desglose');
+      const precioRetencionSpan = document.getElementById('cita-precio-retencion');
+      const checkHonorarios = document.getElementById('cita-desglosar-honorarios');
+      let profesionalTarifasCache = null;
+
+      const ocultarPrecioEstimado = () => {
+        if (precioResumen) precioResumen.classList.add('hidden');
+      };
+
+      const calcularInicioFinSeleccionados = () => {
+        const profId = selectProfesional.value;
+        if (!profId || profId === 'asignacion_automatica' || !selectTurno.value) return null;
+        let slotData;
+        try {
+          slotData = JSON.parse(selectTurno.value);
+        } catch (e) {
+          return null;
+        }
+        const isConsejera = selectServicio.value === 'Consejería de Lactancia';
+        const horaIniStr = isConsejera ? inputHoraInicio.value : slotData.horaInicio;
+        const horaFinStr = isConsejera ? inputHoraFin.value : slotData.horaFin;
+        if (!slotData.fecha || !horaIniStr || !horaFinStr) return null;
+
+        const inicio = new Date(`${slotData.fecha}T${horaIniStr}:00`);
+        const fin = new Date(`${slotData.fecha}T${horaFinStr}:00`);
+        if (isNaN(inicio.getTime()) || isNaN(fin.getTime())) return null;
+        if (fin <= inicio) fin.setDate(fin.getDate() + 1);
+        return { inicio, fin, modalidad: isConsejera ? selectModalidad.value : 'Presencial' };
+      };
+
+      const actualizarPrecioEstimado = () => {
+        if (!precioResumen || !precioTotalSpan || !precioDesgloseSpan) return null;
+        if (precioRetencionSpan) precioRetencionSpan.classList.add('hidden');
+        const rango = calcularInicioFinSeleccionados();
+        if (!rango) {
+          ocultarPrecioEstimado();
+          return null;
+        }
+        if (!profesionalTarifasCache) {
+          precioTotalSpan.textContent = 'No disponible';
+          precioDesgloseSpan.textContent = 'La profesional aún no tiene tarifas configuradas.';
+          precioResumen.classList.remove('hidden');
+          return null;
+        }
+        const tarifasAplicables = obtenerTarifasAplicables(profesionalTarifasCache, selectServicio.value, rango.modalidad);
+        const tieneTarifa = tarifasAplicables.baseHora > 0 || tarifasAplicables.finDeSemanaHora > 0 || tarifasAplicables.festivoHora > 0;
+        if (!tieneTarifa) {
+          precioTotalSpan.textContent = 'No disponible';
+          precioDesgloseSpan.textContent = 'La profesional aún no tiene tarifas configuradas.';
+          precioResumen.classList.remove('hidden');
+          return null;
+        }
+        const aplicarRetencion = Boolean(checkHonorarios?.checked);
+        const cotizacion = calcularCostoServicio(rango.inicio, rango.fin, tarifasAplicables, { retencionHonorarios: aplicarRetencion });
+        precioTotalSpan.textContent = `$${cotizacion.total.toLocaleString('cl-CL')}`;
+        const esConsejera = selectServicio.value === 'Consejería de Lactancia';
+        const modalidadTxt = esConsejera ? ` · Modalidad ${tarifasAplicables.modalidadEfectiva}` : '';
+        precioDesgloseSpan.textContent = `${cotizacion.desglose}${modalidadTxt}`;
+        if (precioRetencionSpan && cotizacion.incluyeBoletaHonorarios) {
+          const tasaTxt = String(cotizacion.tasaRetencion).replace('.', ',');
+          precioRetencionSpan.textContent = `Retención honorarios (${tasaTxt}%): $${cotizacion.retencionHonorarios.toLocaleString('cl-CL')} · Líquido a recibir: $${cotizacion.liquidoPrestadora.toLocaleString('cl-CL')}`;
+          precioRetencionSpan.classList.remove('hidden');
+        }
+        precioResumen.classList.remove('hidden');
+        return cotizacion;
+      };
       const datosDireccion = userData.direccion;
       const direccionRegistrada = String(typeof datosDireccion === 'string'
         ? datosDireccion
@@ -604,6 +686,8 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
 
       selectProfesional.addEventListener('change', async () => {
         const profId = selectProfesional.value;
+        profesionalTarifasCache = null;
+        ocultarPrecioEstimado();
         const isConsejera = selectServicio.value === 'Consejería de Lactancia';
         const tipoServicioEsperado = isConsejera ? 'consejeria' : 'cuidado';
         containerModalidad.classList.add('hidden');
@@ -647,6 +731,17 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
           containerManual.classList.add('hidden');
           btnSubmitCita.disabled = true;
           return;
+        }
+
+        if (profId && profId !== 'asignacion_automatica') {
+          try {
+            const profSnap = await getDoc(doc(db, 'directorio', profId));
+            if (profSnap.exists()) {
+              profesionalTarifasCache = profSnap.data().tarifas || null;
+            }
+          } catch (errTarifas) {
+            console.error('No se pudieron cargar las tarifas del profesional:', errTarifas);
+          }
         }
 
         if (profId === 'asignacion_automatica') {
@@ -816,6 +911,7 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
             btnSubmitCita.disabled = true;
           }
         }
+        actualizarPrecioEstimado();
       });
 
       selectTurno.addEventListener('change', () => {
@@ -903,6 +999,7 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
                 if (validosParaFin.includes(valorFinActual)) {
                   inputHoraFin.value = valorFinActual;
                 }
+                actualizarPrecioEstimado();
               };
 
               instruccionRango.textContent = `✅ Bloque detectado: entre las ${slotData.horaInicio} y las ${slotData.horaFin} hrs.`;
@@ -914,13 +1011,19 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
         }
       });
 
+      selectTurno.addEventListener('change', () => actualizarPrecioEstimado());
+      selectModalidad.addEventListener('change', updateFormUI);
+      selectModalidad.addEventListener('change', () => actualizarPrecioEstimado());
+      inputHoraFin.addEventListener('change', () => actualizarPrecioEstimado());
+      checkHonorarios?.addEventListener('change', () => actualizarPrecioEstimado());
+
       selectServicio.addEventListener('change', () => {
+        ocultarPrecioEstimado();
         updateFormUI();
         if(selectProfesional.value) {
             selectProfesional.dispatchEvent(new Event('change'));
         }
       });
-      selectModalidad.addEventListener('change', updateFormUI);
       
       updateFormUI();
 
@@ -978,6 +1081,7 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
           btnSubmitCita.disabled = true;
           btnSubmitCita.textContent = 'Guardando...';
 
+          const precioEstimado = actualizarPrecioEstimado();
           const servicioSeleccionado = document.getElementById('cita-servicio').value;
           const userPhone = document.getElementById('cita-telefono').value;
           const userAddress = direccionInput;
@@ -1016,6 +1120,11 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
             telefono: userPhone,
             direccion: userAddress,
             notas: userNotes,
+            costoTotal: precioEstimado ? precioEstimado.total : 0,
+            incluyeBoletaHonorarios: Boolean(precioEstimado?.incluyeBoletaHonorarios),
+            tasaRetencionHonorarios: precioEstimado?.tasaRetencion ?? null,
+            retencionHonorarios: precioEstimado?.retencionHonorarios ?? 0,
+            liquidoPrestadora: precioEstimado?.liquidoPrestadora ?? 0,
             estado: 'Pendiente',
             creadoEn: serverTimestamp(),
             timestamp: serverTimestamp()
