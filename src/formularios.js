@@ -4,7 +4,7 @@ import { getActiveProfessionals, getAvailableHoursForProfessional } from './api/
 import { showToast } from './ui/notifications.js';
 import { formatRut } from './rut.js';
 import { initAuthHandlers } from './auth.js';
-import { calcularCostoServicio, obtenerTarifasAplicables } from './utils/pricing.js';
+import { calcularCostoServicio, obtenerTarifasAplicables, formatearDesgloseSimple, formatearMontoCLP } from './utils/pricing.js';
 import { emailService } from './api/emailService.js';
 
 export function initFormularios() {
@@ -56,8 +56,6 @@ export function initFormularios() {
   const resumenPrecioDiv = document.getElementById('resumenPrecio');
   const spanPrecioTotal = document.getElementById('precioTotal');
   const spanPrecioDesglose = document.getElementById('precioDesglose');
-  const checkboxHonorarios = document.getElementById('desglosarHonorarios');
-  const spanPrecioRetencion = document.getElementById('precioRetencion');
   let profesionalTarifasCache = null;
   let profesionalEmailCache = '';
 
@@ -254,7 +252,6 @@ export function initFormularios() {
 
   function mostrarResumenPrecio(inicio, fin, tipo) {
     if (!resumenPrecioDiv || !spanPrecioTotal || !spanPrecioDesglose) return;
-    if (spanPrecioRetencion) spanPrecioRetencion.classList.add('hidden');
     if (!profesionalTarifasCache) {
       spanPrecioTotal.textContent = 'No disponible';
       spanPrecioDesglose.textContent = 'La profesional aún no tiene tarifas configuradas.';
@@ -269,21 +266,10 @@ export function initFormularios() {
       resumenPrecioDiv.classList.remove('hidden');
       return;
     }
-    const aplicarRetencion = Boolean(checkboxHonorarios?.checked);
-    const cotizacion = calcularCostoServicio(inicio, fin, tarifasAplicables, { retencionHonorarios: aplicarRetencion });
-    spanPrecioTotal.textContent = `$${cotizacion.total.toLocaleString('cl-CL')}`;
+    const cotizacion = calcularCostoServicio(inicio, fin, tarifasAplicables);
+    spanPrecioTotal.textContent = formatearMontoCLP(cotizacion.total);
     const modalidadTxt = /consejer/i.test(String(tipo || '')) ? ` · Modalidad ${tarifasAplicables.modalidadEfectiva}` : '';
-    spanPrecioDesglose.textContent = `${cotizacion.desglose}${modalidadTxt}`;
-
-    if (spanPrecioRetencion) {
-      if (cotizacion.incluyeBoletaHonorarios) {
-        const tasaTxt = String(cotizacion.tasaRetencion).replace('.', ',');
-        spanPrecioRetencion.textContent = `Retención honorarios (${tasaTxt}%): $${cotizacion.retencionHonorarios.toLocaleString('cl-CL')} · Líquido a recibir: $${cotizacion.liquidoPrestadora.toLocaleString('cl-CL')}`;
-        spanPrecioRetencion.classList.remove('hidden');
-      } else {
-        spanPrecioRetencion.classList.add('hidden');
-      }
-    }
+    spanPrecioDesglose.textContent = `${formatearDesgloseSimple(cotizacion)}${modalidadTxt}`;
     resumenPrecioDiv.classList.remove('hidden');
   }
 
@@ -318,7 +304,6 @@ export function initFormularios() {
   if (fechaFinInput) fechaFinInput.addEventListener('change', procesarCalculoCita);
   if (horaFinInput) horaFinInput.addEventListener('change', procesarCalculoCita);
   if (duracionInput) duracionInput.addEventListener('input', procesarCalculoCita);
-  if (checkboxHonorarios) checkboxHonorarios.addEventListener('change', procesarCalculoCita);
 
   if (formReserva) {
     formReserva.addEventListener('submit', async (e) => {
@@ -352,14 +337,13 @@ export function initFormularios() {
       let retencionHonorarios = 0;
       let liquidoPrestadora = 0;
       let tasaRetencionHonorarios = null;
-      let incluyeBoletaHonorarios = Boolean(checkboxHonorarios?.checked);
       if (fechaInput?.value && hora?.value && profesionalTarifasCache && duracionInput?.value) {
           const start = new Date(`${fechaInput.value}T${hora.value}:00`);
           const end = calcularFechaFin(fechaInput.value, hora.value);
           const rolVal = servicio.value;
           if (end && end > start) {
             const objTarifas = obtenerTarifasAplicables(profesionalTarifasCache, rolVal);
-            const costo = calcularCostoServicio(start, end, objTarifas, { retencionHonorarios: incluyeBoletaHonorarios });
+            const costo = calcularCostoServicio(start, end, objTarifas);
             costoFinalGuardado = costo.total;
             retencionHonorarios = costo.retencionHonorarios;
             liquidoPrestadora = costo.liquidoPrestadora;
@@ -376,7 +360,6 @@ export function initFormularios() {
           uid: currentUser ? currentUser.uid : null,
           email: currentUser ? currentUser.email : (data.email || 'Anónimo'),
           costoTotal: costoFinalGuardado,
-          incluyeBoletaHonorarios,
           tasaRetencionHonorarios,
           retencionHonorarios,
           liquidoPrestadora,

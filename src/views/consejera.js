@@ -2,6 +2,7 @@ import { showToast } from '../ui/notifications.js';
 import { fetchServiceAppointments, fetchAllBitacoras, actualizarEstadoCita } from '../api/firestore.js';
 import { escapeHTML } from '../utils/html.js';
 import { formatDateRange } from '../utils/helpers.js';
+import { formatearMontoCLP, obtenerMontosHonorariosReserva } from '../utils/pricing.js';
 import { renderPrestadorEvaluacionesPorPrestador } from './prestador.js';
 import { renderTarifasForm } from './shared/tarifas.js';
 import { renderConsejeraHorarios } from './consejera/horarios.js';
@@ -47,6 +48,14 @@ export async function renderConsejeraTab(activeTab, userData, openFichaCuidadoMo
           const fechaHoraSafe = escapeHTML(fechaHora);
           const emailSafe = escapeHTML(app.email || '');
 
+          const montos = obtenerMontosHonorariosReserva(app);
+          const montosHtml = montos
+            ? `<div class="mt-2 pt-2 border-t border-gray-100 text-xs text-gray-600">
+                 <p><strong>Total:</strong> ${formatearMontoCLP(montos.total)}</p>
+                 <p class="text-[11px] text-gray-500">Retención honorarios (${String(montos.tasa).replace('.', ',')}%): ${formatearMontoCLP(montos.retencion)} · Líquido a recibir: ${formatearMontoCLP(montos.liquido)}</p>
+               </div>`
+            : '';
+
           let actionButtons = '';
 
           if (estadoNormalizado === 'pendiente') {
@@ -77,6 +86,7 @@ export async function renderConsejeraTab(activeTab, userData, openFichaCuidadoMo
               <p class="text-xs text-gray-500 mb-3">Cliente: ${emailSafe}</p>
               <p class="text-xs text-gray-600 mt-1"><strong>Tel:</strong> <a href="tel:${escapeHTML(app.telefono || '')}" class="text-[#e87a30] hover:underline font-semibold">${escapeHTML(app.telefono || 'No registrado')}</a></p>
               <p class="text-xs text-gray-600"><strong>Dir:</strong> ${escapeHTML(app.direccion || 'No registrada')}</p>
+              ${montosHtml}
             </div>
             <div>
               ${actionButtons}

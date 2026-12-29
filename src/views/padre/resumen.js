@@ -2,7 +2,7 @@ import { db } from '../../firebase.js';
 import { collection, addDoc, query, where, getDocs, doc, updateDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { fetchUserAppointments, obtenerDatosNido, actualizarEstadoCita, updateAppointmentDateTime } from '../../api/firestore.js';
 import { escapeHTML } from '../../utils/html.js';
-import { calcularCostoServicio, obtenerTarifasAplicables } from '../../utils/pricing.js';
+import { calcularCostoServicio, obtenerTarifasAplicables, formatearDesgloseSimple, formatearMontoCLP } from '../../utils/pricing.js';
 import { formatDateRange } from '../../utils/helpers.js';
 import { showToast } from '../../ui/notifications.js';
 import { showConfirmModal } from '../../modales.js';
@@ -433,15 +433,10 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
 
               <div id="cita-resumen-precio" class="hidden bg-[#fff7ef] border border-[#f3d3b5] rounded-xl p-3">
                 <div class="flex justify-between items-center gap-3">
-                  <span class="text-sm font-bold text-[#181411]">Precio estimado</span>
+                  <span class="text-sm font-bold text-[#181411]">Total a pagar</span>
                   <span id="cita-precio-total" class="text-lg font-black text-[#e87a30]"></span>
                 </div>
                 <p id="cita-precio-desglose" class="text-xs text-[#887263] mt-1"></p>
-                <label class="flex items-center gap-2 text-xs text-[#181411] font-medium mt-2 cursor-pointer">
-                  <input type="checkbox" id="cita-desglosar-honorarios" class="accent-[#e87a30]">
-                  Desglosar boleta de honorarios
-                </label>
-                <p id="cita-precio-retencion" class="hidden text-xs text-[#887263] mt-1"></p>
               </div>
 
               <div class="flex justify-end gap-3 pt-2">
@@ -475,8 +470,6 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
       const precioResumen = document.getElementById('cita-resumen-precio');
       const precioTotalSpan = document.getElementById('cita-precio-total');
       const precioDesgloseSpan = document.getElementById('cita-precio-desglose');
-      const precioRetencionSpan = document.getElementById('cita-precio-retencion');
-      const checkHonorarios = document.getElementById('cita-desglosar-honorarios');
       let profesionalTarifasCache = null;
 
       const ocultarPrecioEstimado = () => {
@@ -506,7 +499,6 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
 
       const actualizarPrecioEstimado = () => {
         if (!precioResumen || !precioTotalSpan || !precioDesgloseSpan) return null;
-        if (precioRetencionSpan) precioRetencionSpan.classList.add('hidden');
         const rango = calcularInicioFinSeleccionados();
         if (!rango) {
           ocultarPrecioEstimado();
@@ -526,17 +518,11 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
           precioResumen.classList.remove('hidden');
           return null;
         }
-        const aplicarRetencion = Boolean(checkHonorarios?.checked);
-        const cotizacion = calcularCostoServicio(rango.inicio, rango.fin, tarifasAplicables, { retencionHonorarios: aplicarRetencion });
-        precioTotalSpan.textContent = `$${cotizacion.total.toLocaleString('cl-CL')}`;
+        const cotizacion = calcularCostoServicio(rango.inicio, rango.fin, tarifasAplicables);
+        precioTotalSpan.textContent = formatearMontoCLP(cotizacion.total);
         const esConsejera = selectServicio.value === 'Consejería de Lactancia';
         const modalidadTxt = esConsejera ? ` · Modalidad ${tarifasAplicables.modalidadEfectiva}` : '';
-        precioDesgloseSpan.textContent = `${cotizacion.desglose}${modalidadTxt}`;
-        if (precioRetencionSpan && cotizacion.incluyeBoletaHonorarios) {
-          const tasaTxt = String(cotizacion.tasaRetencion).replace('.', ',');
-          precioRetencionSpan.textContent = `Retención honorarios (${tasaTxt}%): $${cotizacion.retencionHonorarios.toLocaleString('cl-CL')} · Líquido a recibir: $${cotizacion.liquidoPrestadora.toLocaleString('cl-CL')}`;
-          precioRetencionSpan.classList.remove('hidden');
-        }
+        precioDesgloseSpan.textContent = `${formatearDesgloseSimple(cotizacion)}${modalidadTxt}`;
         precioResumen.classList.remove('hidden');
         return cotizacion;
       };
@@ -1015,7 +1001,6 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
       selectModalidad.addEventListener('change', updateFormUI);
       selectModalidad.addEventListener('change', () => actualizarPrecioEstimado());
       inputHoraFin.addEventListener('change', () => actualizarPrecioEstimado());
-      checkHonorarios?.addEventListener('change', () => actualizarPrecioEstimado());
 
       selectServicio.addEventListener('change', () => {
         ocultarPrecioEstimado();
@@ -1121,7 +1106,6 @@ export async function renderPadreResumen(dashboardContent, userData, nidoId, ope
             direccion: userAddress,
             notas: userNotes,
             costoTotal: precioEstimado ? precioEstimado.total : 0,
-            incluyeBoletaHonorarios: Boolean(precioEstimado?.incluyeBoletaHonorarios),
             tasaRetencionHonorarios: precioEstimado?.tasaRetencion ?? null,
             retencionHonorarios: precioEstimado?.retencionHonorarios ?? 0,
             liquidoPrestadora: precioEstimado?.liquidoPrestadora ?? 0,

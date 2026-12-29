@@ -69,8 +69,8 @@ export function obtenerTarifasAplicables(tarifas, tipoServicio, modalidad) {
  * @param {Date} fechaInicio 
  * @param {Date} fechaFin 
  * @param {Object} tarifas Objeto {baseHora, finDeSemanaHora, festivoHora}
- * @param {Object} [opciones] { retencionHonorarios?: boolean, tasaRetencion?: number }
- * @returns {Object} { total, desglose, horas, retencionHonorarios, liquidoPrestadora, tasaRetencion, incluyeBoletaHonorarios }
+ * @param {Object} [opciones] { tasaRetencion?: number }
+ * @returns {Object} { total, desglose, horas, retencionHonorarios, liquidoPrestadora, tasaRetencion }
  */
 export function calcularCostoServicio(fechaInicio, fechaFin, tarifas, opciones = {}) {
   let totalCost = 0;
@@ -133,11 +133,10 @@ export function calcularCostoServicio(fechaInicio, fechaFin, tarifas, opciones =
   }
 
   const total = Math.round(totalCost);
-  const aplicarRetencion = Boolean(opciones?.retencionHonorarios);
   const tasaRetencion = Number.isFinite(opciones?.tasaRetencion)
     ? opciones.tasaRetencion
     : TASA_RETENCION_HONORARIOS;
-  const retencionHonorarios = aplicarRetencion ? Math.round(total * tasaRetencion / 100) : 0;
+  const retencionHonorarios = Math.round(total * tasaRetencion / 100);
   const liquidoPrestadora = total - retencionHonorarios;
 
   return {
@@ -150,7 +149,59 @@ export function calcularCostoServicio(fechaInicio, fechaFin, tarifas, opciones =
     feriados,
     retencionHonorarios,
     liquidoPrestadora,
-    tasaRetencion: aplicarRetencion ? tasaRetencion : null,
-    incluyeBoletaHonorarios: aplicarRetencion
+    tasaRetencion
   };
+}
+
+/**
+ * Formatea un monto en pesos chilenos.
+ */
+export function formatearMontoCLP(monto) {
+  return `$${Math.round(Number(monto) || 0).toLocaleString('cl-CL')}`;
+}
+
+/**
+ * Resumen corto para la familia (sin datos tributarios de la prestadora).
+ * Ej.: "9 hrs base", "9 hrs (2 base + 7 fin de semana)", "3 hrs feriado (01-01)".
+ */
+export function formatearDesgloseSimple(cotizacion) {
+  if (!cotizacion) return '';
+  const fmtH = (n) => {
+    const r = Math.round(Number(n) * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  };
+  const tramos = [];
+  if (cotizacion.hrsBase > 0) tramos.push(`${fmtH(cotizacion.hrsBase)} base`);
+  if (cotizacion.hrsFinde > 0) tramos.push(`${fmtH(cotizacion.hrsFinde)} fin de semana`);
+  if (cotizacion.hrsFestivo > 0) tramos.push(`${fmtH(cotizacion.hrsFestivo)} feriado`);
+  if (tramos.length === 0) return '';
+  const etiquetasFeriados = (cotizacion.feriados || []).map(f => f.etiqueta).join(', ');
+  const total = `${fmtH(cotizacion.horas)} hrs`;
+  if (tramos.length === 1) {
+    if (cotizacion.hrsBase > 0) return `${total} base`;
+    if (cotizacion.hrsFinde > 0) return `${total} fin de semana`;
+    return `${total} feriado${etiquetasFeriados ? ` (${etiquetasFeriados})` : ''}`;
+  }
+  let texto = `${total} (${tramos.join(' + ')})`;
+  if (cotizacion.hrsFestivo > 0 && etiquetasFeriados) texto += ` · Feriado: ${etiquetasFeriados}`;
+  return texto;
+}
+
+/**
+ * Montos para la prestadora a partir de una reserva.
+ * Usa la retención/tasa guardadas en la reserva; si es una reserva antigua sin esos
+ * campos, los calcula con la tasa vigente. Devuelve null si no hay costo registrado.
+ */
+export function obtenerMontosHonorariosReserva(app) {
+  const total = Number(app?.costoTotal) || 0;
+  if (total <= 0) return null;
+  const tasaGuardada = Number(app?.tasaRetencionHonorarios);
+  const tasa = Number.isFinite(tasaGuardada) && app?.tasaRetencionHonorarios !== null && app?.tasaRetencionHonorarios !== ''
+    ? tasaGuardada
+    : TASA_RETENCION_HONORARIOS;
+  const retencionGuardada = app?.retencionHonorarios;
+  const retencion = retencionGuardada !== undefined && retencionGuardada !== null && Number.isFinite(Number(retencionGuardada))
+    ? Number(retencionGuardada)
+    : Math.round(total * tasa / 100);
+  return { total, tasa, retencion, liquido: total - retencion };
 }
